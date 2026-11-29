@@ -16,9 +16,9 @@ variable "proxmox_api_url" {
 # }
 
 variable "ssh_ca_public_key" {
-  type        = string
-  description = "Vault SSH user CA public key trusted by the VM."
-}
+   type        = string
+   description = "Vault SSH user CA public key trusted by the VM."
+ }
 
 variable "proxmox_user" {
   type        = string

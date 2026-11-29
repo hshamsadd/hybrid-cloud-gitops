@@ -1,0 +1,78 @@
+#cloud-config
+package_update: true
+packages:
+  - qemu-guest-agent
+
+write_files:
+  - path: /etc/ssh/vault-user-ca.pub
+    owner: root:root
+    permissions: "0644"
+    content: |
+      ${ssh_ca_public_key}
+
+  - path: /etc/ssh/sshd_config.d/90-vault-user-ca.conf
+    owner: root:root
+    permissions: "0644"
+    content: |
+      TrustedUserCAKeys /etc/ssh/vault-user-ca.pub
+      PubkeyAuthentication yes
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+
+users:
+  - default
+  - name: zshamsadd
+    groups: wheel
+    shell: /bin/bash
+    passwd: "$6$BKdpcUYcI0nJKXSQ$bsNdcv10ejD4KT9VdUw.ebSdKOOCeZtZjur5f1G5HuUxFfGSs8MP92mJM.H3piIH.T8RpNq45QQXIT/4l8Fz91"
+    lock_passwd: false
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+
+runcmd:
+  - [ systemctl, enable, --now, qemu-guest-agent ]
+  - [ restorecon, -Rv, /etc/ssh ]
+  - [ /usr/sbin/sshd, -t ]
+  - [ systemctl, restart, sshd ]
+
+ssh_pwauth: false
+
+# #cloud-config
+# package_update: true
+# packages:
+#   - qemu-guest-agent
+
+# write_files:
+#   - path: /etc/ssh/vault-user-ca.pub
+#     owner: root:root
+#     permissions: "0644"
+#     content: |
+#       ${ssh_ca_public_key}
+
+#   - path: /etc/ssh/sshd_config.d/90-vault-user-ca.conf
+#     owner: root:root
+#     permissions: "0644"
+#     content: |
+#       TrustedUserCAKeys /etc/ssh/vault-user-ca.pub
+#       PubkeyAuthentication yes
+#       PasswordAuthentication yes
+#       KbdInteractiveAuthentication yes
+#       PermitRootLogin no
+
+# runcmd:
+#   # Start Proxmox agent
+#   - [ systemctl, enable, --now, qemu-guest-agent ]
+#   # Validate and restart SSH with Vault CA config
+#   - [ /usr/sbin/sshd, -t ]
+#   - [ systemctl, restart, ssh ]
+
+# users:
+#   - default
+#   - name: zshamsadd
+#     passwd: "blossom"
+#     lock_passwd: false
+#     sudo: ALL=(ALL) NOPASSWD:ALL
+
+# ssh_pwauth: true

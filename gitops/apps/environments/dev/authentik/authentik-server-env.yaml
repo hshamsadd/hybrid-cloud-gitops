@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authentik-server
+spec:
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: worker-1
+      containers:
+        - name: authentik-server
+          resources:
+            limits:
+              memory: "2Gi"
+            requests:
+              memory: "500Mi"
+              cpu: "100m"
+          env:
+            - name: AUTHENTIK_WEB__WORKERS
+              value: "2"
+            - name: AUTHENTIK_POSTGRESQL__HOST
+              value: "central-postgres-dev-rw.dev.svc.cluster.local"
+            - name: AUTHENTIK_POSTGRESQL__NAME
+              value: "authentik_dev"

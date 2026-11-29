@@ -100,7 +100,7 @@
 
     - name: Download Kubernetes APT repository keyring (v1.36)
       ansible.builtin.get_url:
-        url: https://pkgs.k8s.io/core:/stable:/v1.36/deb/Release.key
+        url: curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.36/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
         dest: /etc/apt/keyrings/kubernetes-apt-keyring.asc
         mode: "0644"
         force: false
@@ -114,9 +114,9 @@
     - name: Install kubelet, kubeadm, and kubectl (Pinned to v1.36.3)
       ansible.builtin.apt:
         name:
-          - kubelet=1.36.3-*
-          - kubeadm=1.36.3-*
-          - kubectl=1.36.3-*
+          - kubelet=1.36.4-*
+          - kubeadm=1.36.4-*
+          - kubectl=1.36.4-*
         state: present
         update_cache: true
         allow_downgrade: true
