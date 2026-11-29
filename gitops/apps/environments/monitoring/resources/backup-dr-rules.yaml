@@ -103,8 +103,7 @@ spec:
           annotations:
             summary: "PostgreSQL backup metrics are missing"
             description: >-
-              The Barman plugin backup status cannot be
-              assessed through Prometheus.
+              The Barman plugin backup status cannot be assessed through Prometheus.
 
         - alert: ClusterPostgresBackupFailed
           expr: |
@@ -119,8 +118,7 @@ spec:
           annotations:
             summary: "Latest PostgreSQL backup failed"
             description: >-
-              The last recorded backup failure is newer
-              than the last successful backup.
+              The last recorded backup failure is newer than the last successful backup.
 
         - alert: ClusterPostgresBackupOverdue
           expr: |
@@ -135,8 +133,7 @@ spec:
           annotations:
             summary: "PostgreSQL backup overdue"
             description: >-
-              No successful PostgreSQL backup has been
-              recorded within the last 26 hours.
+              No successful PostgreSQL backup has been recorded within the last 26 hours.
 
         - alert: ClusterPostgresBackupCriticallyOverdue
           expr: |
@@ -151,8 +148,7 @@ spec:
           annotations:
             summary: "PostgreSQL backup critically overdue"
             description: >-
-              No valid successful backup is recorded,
-              or the latest backup is older than 48 hours.
+              No valid successful backup is recorded, or the latest backup is older than 48 hours.
 
         - alert: ClusterPostgresRecoverabilityPointUnavailable
           expr: |
@@ -167,8 +163,7 @@ spec:
           annotations:
             summary: "PostgreSQL recoverability point unavailable"
             description: >-
-              The Barman plugin does not report a valid
-              first recoverability timestamp.
+              The Barman plugin does not report a valid first recoverability timestamp.
 
     # ============================================================
     # PostgreSQL WAL archiving
@@ -204,24 +199,30 @@ spec:
           annotations:
             summary: "PostgreSQL WAL archiving failure unresolved"
             description: >-
-              The latest WAL archiving failure on
-              {{ $labels.pod }} is newer than its
-              latest successful archival.
+              The latest WAL archiving failure on {{ $labels.pod }} is newer than its latest successful archival.
 
         - alert: ClusterPostgresWALArchivingStale
           expr: |
             (
               cnpg_pg_stat_archiver_seconds_since_last_archival{
-                namespace="prod-database",
-                job="monitoring/central-postgres-ha"
+                job="monitoring/central-postgres-ha",
+                namespace="prod-database"
               } > 3600
             )
-            and on (namespace, pod)
+            and on(namespace, pod)
             (
               cnpg_pg_replication_in_recovery{
-                namespace="prod-database",
-                job="monitoring/central-postgres-ha"
+                job="monitoring/central-postgres-ha",
+                namespace="prod-database"
               } == 0
+            )
+            and on(namespace, pod)
+            (
+              cnpg_collector_pg_wal_archive_status{
+                job="monitoring/central-postgres-ha",
+                namespace="prod-database",
+                value="ready"
+              } > 0
             )
           for: 15m
           labels:
@@ -229,11 +230,9 @@ spec:
             domain: backup
             service: postgres
           annotations:
-            summary: "PostgreSQL WAL archival is stale"
+            summary: PostgreSQL WAL archival is stalled
             description: >-
-              The primary has not reported successful
-              WAL archival within the last hour.
-              Verify archive activity and configuration.
+              The primary has WAL segments awaiting archival and has not successfully archived WAL within the last hour. Verify Barman Cloud and object storage availability.
 
         - alert: ClusterPostgresWALArchivingMetricsMissing
           expr: |
@@ -256,8 +255,57 @@ spec:
           annotations:
             summary: "Primary PostgreSQL WAL metrics missing"
             description: >-
-              WAL archival status cannot be assessed
-              for primary instance {{ $labels.pod }}.
+              WAL archival status cannot be assessed for primary instance {{ $labels.pod }}.
+
+        - alert: ClusterPostgresWALArchiveBacklog
+          expr: |
+            (
+              cnpg_collector_pg_wal_archive_status{
+                job="monitoring/central-postgres-ha",
+                namespace="prod-database",
+                value="ready"
+              } > 5
+            )
+            and on(namespace, pod)
+            (
+              cnpg_pg_replication_in_recovery{
+                job="monitoring/central-postgres-ha",
+                namespace="prod-database"
+              } == 0
+            )
+          for: 10m
+          labels:
+            severity: warning
+            domain: backup
+            service: postgres
+          annotations:
+            summary: PostgreSQL WAL archive backlog
+            description: >-
+              The primary has more than five WAL segments awaiting archival for at least ten minutes.
+
+        - alert: ClusterPostgresWALArchiveBacklogMetricsMissing
+          expr: |
+            (
+              cnpg_pg_replication_in_recovery{
+                job="monitoring/central-postgres-ha",
+                namespace="prod-database"
+              } == 0
+            )
+            unless on(namespace, pod)
+            cnpg_collector_pg_wal_archive_status{
+              job="monitoring/central-postgres-ha",
+              namespace="prod-database",
+              value="ready"
+            }
+          for: 5m
+          labels:
+            severity: warning
+            domain: backup
+            service: postgres
+          annotations:
+            summary: PostgreSQL WAL backlog metrics missing
+            description: >-
+              WAL archive backlog metrics are unavailable for the current PostgreSQL primary.
 
     # ============================================================
     # RustFS primary backup storage
@@ -283,8 +331,7 @@ spec:
           annotations:
             summary: "RustFS backup storage unavailable"
             description: >-
-              No available RustFS deployment replica
-              is reported by Kubernetes monitoring.
+              No available RustFS deployment replica is reported by Kubernetes monitoring.
 
         - alert: ClusterRustFSFilesystemHigh
           expr: |
@@ -299,8 +346,7 @@ spec:
           annotations:
             summary: "RustFS filesystem utilization above 80%"
             description: >-
-              RustFS backup filesystem utilization
-              is {{ printf "%.1f" $value }} percent.
+              RustFS backup filesystem utilization is {{ printf "%.1f" $value }} percent.
 
         - alert: ClusterRustFSFilesystemCritical
           expr: |
@@ -313,8 +359,7 @@ spec:
           annotations:
             summary: "RustFS filesystem utilization above 90%"
             description: >-
-              RustFS backup filesystem utilization
-              is {{ printf "%.1f" $value }} percent.
+              RustFS backup filesystem utilization is {{ printf "%.1f" $value }} percent.
 
         - alert: ClusterRustFSMountMissing
           expr: |
@@ -332,8 +377,7 @@ spec:
           annotations:
             summary: "RustFS backup filesystem mount missing"
             description: >-
-              The expected RustFS filesystem on cp-1
-              is not visible through node-exporter.
+              The expected RustFS filesystem on cp-1 is not visible through node-exporter.
 
         - alert: ClusterRustFSFilesystemReadOnly
           expr: |
@@ -349,8 +393,7 @@ spec:
           annotations:
             summary: "RustFS filesystem is read-only"
             description: >-
-              PostgreSQL backups and WAL archives may
-              no longer be writable.
+              PostgreSQL backups and WAL archives may no longer be writable.
 
     # ============================================================
     # OCI off-site disaster recovery
@@ -397,8 +440,7 @@ spec:
           annotations:
             summary: "OCI disaster recovery synchronization failed"
             description: >-
-              Job {{ $labels.job_name }} has failed
-              without a newer successful synchronization.
+              Job {{ $labels.job_name }} has failed without a newer successful synchronization.
 
         - alert: ClusterOCIDRSyncOverdue
           expr: |
@@ -413,8 +455,7 @@ spec:
           annotations:
             summary: "OCI disaster recovery synchronization overdue"
             description: >-
-              No successful off-site backup synchronization
-              has been recorded within the last 26 hours.
+              No successful off-site backup synchronization has been recorded within the last 26 hours.
 
         - alert: ClusterOCIDRSyncCriticallyOverdue
           expr: |
@@ -429,8 +470,7 @@ spec:
           annotations:
             summary: "OCI disaster recovery critically overdue"
             description: >-
-              The latest successful off-site synchronization
-              is older than 48 hours or has an invalid timestamp.
+              The latest successful off-site synchronization is older than 48 hours or has an invalid timestamp.
 
         - alert: ClusterOCIDRSuccessTimestampMissing
           expr: |
@@ -443,8 +483,7 @@ spec:
           annotations:
             summary: "OCI synchronization success timestamp missing"
             description: >-
-              No successful synchronization timestamp
-              is available through Kubernetes monitoring.
+              No successful synchronization timestamp is available through Kubernetes monitoring.
 
         - alert: ClusterOCIDRCronJobMissing
           expr: |
@@ -462,8 +501,7 @@ spec:
           annotations:
             summary: "OCI disaster recovery CronJob missing"
             description: >-
-              The expected RustFS-to-OCI synchronization
-              CronJob is not visible through monitoring.
+              The expected RustFS-to-OCI synchronization CronJob is not visible through monitoring.
 
         - alert: ClusterOCIDRCronJobSuspended
           expr: |
@@ -479,5 +517,4 @@ spec:
           annotations:
             summary: "OCI disaster recovery CronJob suspended"
             description: >-
-              Scheduled off-site backup synchronization
-              has been suspended.
+              Scheduled off-site backup synchronization has been suspended.

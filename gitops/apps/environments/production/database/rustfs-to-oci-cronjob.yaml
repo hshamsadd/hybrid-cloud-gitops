@@ -18,6 +18,7 @@ spec:
       ttlSecondsAfterFinished: 86400
       template:
         spec:
+          automountServiceAccountToken: false
           restartPolicy: Never
           nodeSelector:
             kubernetes.io/arch: amd64
@@ -41,7 +42,7 @@ spec:
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
-                  drop: ["ALL"]
+                  drop: [ "ALL" ]
                 readOnlyRootFilesystem: true
 
               resources:
@@ -104,27 +105,136 @@ spec:
                       name: oci-postgres-dr-credentials-vault
                       key: S3_ENDPOINT
 
-              command: ["/bin/sh", "-ec"]
+              command: [ "/bin/sh", "-ec" ]
               args:
                 - |
-                  SOURCE="rustfs:postgres-backups-dr-secondary/central-postgres-ha/"
-                  TARGET="oci:postgres-backups-dr/rustfs-dr/central-postgres-ha/"
+                  set -eu
 
-                  echo "=== Replicating RustFS to OCI ==="
+                  SOURCE="rustfs:postgres-backups-dr-secondary/central-postgres-ha"
+                  TARGET="oci:postgres-backups-dr/rustfs-dr/central-postgres-ha"
+                  QUARANTINE="oci:postgres-backups-dr/integrity-quarantine/central-postgres-ha"
+
+                  WORK=$(mktemp -d /tmp/replication.XXXXXX)
+                  trap 'rm -rf "$WORK"' EXIT
+
+                  echo "=== Copy missing backup objects ==="
 
                   rclone copy "$SOURCE" "$TARGET" \
-                    --size-only \
-                    --immutable \
+                    --ignore-existing \
                     --transfers 2 \
                     --checkers 4 \
                     --retries 3 \
                     --low-level-retries 5
 
-                  echo "=== Byte-level verification ==="
+                  echo "=== Downloaded-content verification ==="
+
+                  if rclone check "$SOURCE" "$TARGET" \
+                    --one-way \
+                    --download \
+                    --checkers 2 \
+                    --differ "$WORK/different.txt" \
+                    --missing-on-dst "$WORK/missing.txt" \
+                    --error "$WORK/errors.txt"
+                  then
+                    echo "PASS: OCI replication verified"
+                    exit 0
+                  fi
+
+                  if [ -s "$WORK/errors.txt" ] ||
+                     [ -s "$WORK/missing.txt" ] ||
+                     [ ! -s "$WORK/different.txt" ]; then
+
+                    echo "ERROR: Verification failed for reasons other than content mismatch"
+                    exit 1
+                  fi
+
+                  echo "=== Reconcile equivalent compressed WAL objects ==="
+
+                  while IFS= read -r OBJECT; do
+
+                    if ! printf '%s\n' "$OBJECT" | \
+                      grep -Eq '^wals/[0-9A-F]{16}/[0-9A-F]{24}\.gz$'; then
+
+                      echo "ERROR: Unexpected object mismatch: $OBJECT"
+                      exit 1
+                    fi
+
+                    echo "Checking: $OBJECT"
+
+                    rclone copyto \
+                      "$SOURCE/$OBJECT" \
+                      "$WORK/source.gz" \
+                      --ignore-times
+
+                    rclone copyto \
+                      "$TARGET/$OBJECT" \
+                      "$WORK/target.gz" \
+                      --ignore-times
+
+                    gzip -dc "$WORK/source.gz" > "$WORK/source.wal"
+                    gzip -dc "$WORK/target.gz" > "$WORK/target.wal"
+
+                    if ! cmp -s "$WORK/source.wal" "$WORK/target.wal"; then
+
+                      echo "CRITICAL: Actual WAL contents differ: $OBJECT"
+                      exit 1
+                    fi
+
+                    echo "PASS: Decompressed WAL contents are identical"
+
+                    ORIGINAL_HASH=$(sha256sum "$WORK/target.gz" | cut -d ' ' -f 1)
+
+                    PRESERVED="$QUARANTINE/$ORIGINAL_HASH/$OBJECT"
+
+                    echo "Preserving original OCI object"
+
+                    rclone copyto \
+                      "$WORK/target.gz" \
+                      "$PRESERVED" \
+                      --immutable
+
+                    rclone copyto \
+                      "$PRESERVED" \
+                      "$WORK/preserved.gz" \
+                      --ignore-times
+
+                    cmp "$WORK/target.gz" "$WORK/preserved.gz"
+
+                    echo "PASS: Original OCI object preserved"
+
+                    rclone copyto \
+                      "$TARGET/$OBJECT" \
+                      "$WORK/current.gz" \
+                      --ignore-times
+
+                    cmp "$WORK/target.gz" "$WORK/current.gz"
+
+                    echo "Replacing equivalent compressed representation"
+
+                    rclone copyto \
+                      "$WORK/source.gz" \
+                      "$TARGET/$OBJECT" \
+                      --ignore-times \
+                      --retries 3 \
+                      --low-level-retries 5
+
+                    rclone copyto \
+                      "$TARGET/$OBJECT" \
+                      "$WORK/repaired.gz" \
+                      --ignore-times
+
+                    cmp "$WORK/source.gz" "$WORK/repaired.gz"
+
+                    echo "PASS: Reconciled $OBJECT"
+
+                  done < "$WORK/different.txt"
+
+                  echo "=== Final byte-level verification ==="
 
                   rclone check "$SOURCE" "$TARGET" \
                     --one-way \
-                    --download
+                    --download \
+                    --checkers 2
 
                   echo "PASS: OCI replication verified"
 
